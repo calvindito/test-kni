@@ -19,6 +19,14 @@
                 >
                     Partial Refund
                 </button>
+                <button
+                    v-if="canCancelUnshipped"
+                    type="button"
+                    class="rounded border border-rose-300 bg-white px-3 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50"
+                    @click="cancelModalOpen = true"
+                >
+                    Cancel Sisa Item
+                </button>
             </div>
         </div>
 
@@ -102,11 +110,56 @@
                 </button>
             </template>
         </AppModal>
+
+        <AppModal :open="cancelModalOpen" title="Batalkan Sisa Item Belum Dikirim" @close="cancelModalOpen = false">
+            <div class="space-y-3 text-sm">
+                <p class="text-slate-600">
+                    Item berikut akan dibatalkan. Reservasi stok dikembalikan ke gudang asal, credit customer
+                    dipulihkan, dan status order menjadi <strong>completed</strong>. Aksi ini tidak dapat dibatalkan.
+                </p>
+                <div
+                    v-for="item in unshippedItems"
+                    :key="item.id"
+                    class="flex items-center justify-between border-b border-slate-100 pb-2"
+                >
+                    <div>
+                        <div class="font-medium">{{ item.product?.name }}</div>
+                        <div class="text-xs text-slate-500">Gudang {{ item.warehouse?.code }}</div>
+                    </div>
+                    <div class="font-medium">{{ unshippedQty(item) }} unit</div>
+                </div>
+                <textarea
+                    v-model="cancelReason"
+                    rows="2"
+                    maxlength="255"
+                    placeholder="Alasan pembatalan (opsional)"
+                    class="w-full rounded border border-slate-300 px-2 py-1 text-sm"
+                ></textarea>
+            </div>
+
+            <template #footer>
+                <button
+                    type="button"
+                    class="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                    @click="cancelModalOpen = false"
+                >
+                    Kembali
+                </button>
+                <button
+                    type="button"
+                    :disabled="loading"
+                    class="rounded bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+                    @click="submitCancelUnshipped"
+                >
+                    {{ loading ? 'Memproses...' : 'Ya, Batalkan' }}
+                </button>
+            </template>
+        </AppModal>
     </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import AppModal from '../components/AppModal.vue';
 import AppTable from '../components/AppTable.vue';
@@ -119,6 +172,14 @@ const { loading, error, request } = useApi();
 const order = ref(null);
 const refundModalOpen = ref(false);
 const refundForm = ref([]);
+const cancelModalOpen = ref(false);
+const cancelReason = ref('');
+
+const unshippedQty = (item) => Math.max(0, item.qty_ordered - item.qty_shipped - item.qty_cancelled);
+const unshippedItems = computed(() => (order.value?.items || []).filter((item) => unshippedQty(item) > 0));
+const canCancelUnshipped = computed(
+    () => order.value?.status === 'partially_shipped' && unshippedItems.value.length > 0,
+);
 
 const itemColumns = [
     { key: 'product', label: 'Produk' },
@@ -172,4 +233,19 @@ async function submitRefund() {
 }
 
 onMounted(fetchOrder);
+
+async function submitCancelUnshipped() {
+    try {
+        const res = await request(`/orders/${order.value.id}/cancel-unshipped`, {
+            method: 'POST',
+            body: JSON.stringify({ reason: cancelReason.value || null }),
+        });
+        order.value = res.data;
+        cancelReason.value = '';
+    } catch {
+        // Pesan error sudah ditampilkan lewat `error` dari useApi().
+    } finally {
+        cancelModalOpen.value = false;
+    }
+}
 </script>
